@@ -1,7 +1,9 @@
-use std::{
-	sync::{Arc, Mutex, mpsc},
-	thread
+use std::sync::{Arc, Mutex, mpsc};
+use crate::thread_pool::{
+    Job,
+    Worker
 };
+
 #[derive(Debug)]
 pub struct ThreadPool {
     pub(crate) workers: Vec<Worker>,
@@ -56,33 +58,5 @@ impl Drop for ThreadPool {
     }
 }
 
-type Job = Box<dyn FnOnce() + Send + 'static>;
 
-#[derive(Debug)]
-pub(crate) struct Worker {
-    id: usize,
-    thread: thread::JoinHandle<()>,
-}
 
-impl Worker {
-    fn new(id: usize, receiver: Arc<Mutex<mpsc::Receiver<Job>>>) -> Worker {
-        let thread = thread::spawn(move || {
-            loop {
-                let message = receiver.lock().unwrap().recv();
-
-                match message {
-                    Ok(job) => {
-                        println!("Worker {id} got a job; executing.");
-
-                        job();
-                    }
-                    Err(_) => {
-                        println!("Worker {id} disconnected; shutting down.");
-                        break;
-                    }
-                }
-            }
-        });
-        Worker { id, thread }
-    }
-}

@@ -1,0 +1,158 @@
+use std::collections::HashSet;
+
+#[derive(Debug, PartialEq, Eq, Hash, Clone)]
+
+pub enum HttpMethod {
+    Get,
+    Post,
+    Put,
+    Patch,
+    Delete,
+    Head,
+    Options,
+    Query,
+    Any,
+}
+
+impl TryFrom<&str> for HttpMethod {
+    type Error = ();
+
+    fn try_from(method: &str) -> Result<Self, Self::Error> {
+        match method {
+            "GET" => Ok(Self::Get),
+            "POST" => Ok(Self::Post),
+            "PUT" => Ok(Self::Put),
+            "PATCH" => Ok(Self::Patch),
+            "DELETE" => Ok(Self::Delete),
+            "HEAD" => Ok(Self::Head),
+            "OPTIONS" => Ok(Self::Options),
+            "QUERY" => Ok(Self::Query),
+            _ => Err(()),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct HttpConfig {
+    allowed_methods: HashSet<HttpMethod>,
+    allowed_headers: HashSet<String>,
+}
+
+impl HttpConfig {
+    pub fn new() -> Self {
+        Self {
+            allowed_methods: HashSet::new(),
+            allowed_headers: HashSet::new(),
+        }
+    }
+
+    pub fn allow_methods<I>(mut self, methods: I) -> Self
+    where
+        I: IntoIterator<Item = HttpMethod>,
+    {
+        self.allowed_methods.extend(methods);
+        self
+    }
+
+    pub fn is_method_allowed(&self, method: &HttpMethod) -> bool {
+        self.allowed_methods.contains(&HttpMethod::Any)
+            || self.allowed_methods.contains(method)
+    }
+
+    pub fn allow_headers<I, S>(mut self, headers: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        for header in headers {
+            self.allowed_headers
+                .insert(header.as_ref().to_lowercase());
+        }
+
+        self
+    }
+
+    pub fn is_header_allowed(&self, header: &str) -> bool {
+        self.allowed_headers.contains("*")
+            || self.allowed_headers.contains(&header.to_lowercase())
+    }
+}
+
+#[derive(Debug)]
+pub struct CorsConfig {
+    allowed_origins: HashSet<String>,
+    allowed_methods: HashSet<HttpMethod>,
+    allowed_headers: HashSet<String>,
+    allow_credentials: bool,
+}
+
+impl CorsConfig {
+    pub fn new() -> Self {
+        Self {
+            allowed_origins: HashSet::new(),
+            allowed_methods: HashSet::new(),
+            allowed_headers: HashSet::new(),
+            allow_credentials: false,
+        }
+    }
+
+    pub fn allow_origins<I, S>(mut self, origins: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        for origin in origins {
+            self.allowed_origins
+                .insert(origin.as_ref().to_string());
+        }
+
+        self
+    }
+
+    pub fn is_origin_allowed(&self, origin: &str) -> bool {
+        self.allowed_origins.contains("*")
+            || self.allowed_origins.contains(origin)
+    }
+
+    pub fn allow_methods<I>(mut self, methods: I) -> Self
+    where
+        I: IntoIterator<Item = HttpMethod>,
+    {
+        self.allowed_methods.extend(methods);
+        self
+    }
+
+    pub fn is_method_allowed(&self, method: &HttpMethod) -> bool {
+        self.allowed_methods.contains(&HttpMethod::Any)
+            || self.allowed_methods.contains(method)
+    }
+
+    pub fn allow_headers<I, S>(mut self, headers: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        for header in headers {
+            self.allowed_headers
+                .insert(header.as_ref().to_lowercase());
+        }
+
+        self
+    }
+
+    pub fn is_header_allowed(&self, header: &str) -> bool {
+        self.allowed_headers.contains("*")
+            || self.allowed_headers.contains(&header.to_lowercase())
+    }
+
+    pub fn allow_credentials(mut self, allowed: bool) -> Self {
+        self.allow_credentials = allowed;
+        self
+    }
+
+    pub fn credentials_allowed(&self) -> bool {
+        self.allow_credentials
+    }
+}
+
+
