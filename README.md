@@ -29,13 +29,6 @@ fat_boy/
 - Rust
 - Cargo
 
-## Getting Started
-
-Clone the repository:
-
-```bash
-git clone https://github.com/YOUR_USERNAME/fat_boy.git
-cd fat_boy
 ```
 
 Build the project:
@@ -68,7 +61,3 @@ cargo run -- 127.0.0.1 8080
 - [x] Handle concurrent client connections.
 - [x] Implement graceful server shutdown.
 - [ ] Improve error handling.
-
-## License
-
-This project is currently unlicensed.
