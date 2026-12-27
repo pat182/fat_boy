@@ -1,5 +1,5 @@
-pub mod server;
-pub mod handle_connection;
+mod handle_connection;
+use handle_connection::handle_connection;
 
+pub mod server;
 pub use server::FatBoyServer;
-pub use handle_connection::handle_connection;
