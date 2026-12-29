@@ -41,7 +41,7 @@ fn main() {
     .cors_methods([HttpMethod::Any])
     .cors_headers(["*"])
     .allow_credentials(true)
-    //router
+    // router
     .router(router);
 
     if let Err(error) = server.run() {
