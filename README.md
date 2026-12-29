@@ -1,6 +1,6 @@
 # FatBoy
 
-FatBoy is a learning project focused on understanding the fundamentals of HTTP servers, TCP networking, concurrency (multithreaded approach), and Rust systems programming.
+FatBoy is a learning project focused on re-understanding the fundamentals of HTTP servers, TCP networking, concurrency (multithreaded approach), and Rust systems programming.
 
 The project aims to evolve into a lightweight, reusable HTTP framework built from the ground up using Rust.
 
