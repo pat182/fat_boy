@@ -1,5 +1,5 @@
-// mod handlers;
-// mod routes;
+mod handlers;
+mod routes;
 
 use fat_boy::{
     http::config::HttpMethod,
@@ -11,7 +11,7 @@ fn main() {
 
     let mut router = Router::new();
 
-    // routes::home::register(&mut router);
+    routes::home::register(&mut router);
 
 
     let methods = [
