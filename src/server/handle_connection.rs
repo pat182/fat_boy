@@ -28,10 +28,7 @@ pub fn handle_connection(
                 "Unsupported HTTP method",
             )
         })?;
-    // println!("Method: {:?}", method);
-    // println!("Target: {}", request.target);
-    // println!("Version: {}", request.version);
-    // println!("Headers: {:#?}", request.headers);
+    
     if !http_config.is_method_allowed(&method) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
@@ -60,7 +57,6 @@ pub fn handle_connection(
         .map(|_| "true");
 
     let vary_origin = allowed_origin.is_some();
-
 
     // HTTP response
     let mut response = router.handle(&request);
