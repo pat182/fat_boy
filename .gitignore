@@ -22,3 +22,7 @@ Thumbs.db
 # Logs
 *.log
 /quest.md
+
+# Temporary test application
+/src/handlers/
+/src/routes/

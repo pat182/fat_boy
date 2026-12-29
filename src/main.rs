@@ -1,15 +1,29 @@
+// mod handlers;
+// mod routes;
+
 use fat_boy::{
     http::config::HttpMethod,
     server::FatBoyServer,
+    router::Router
 };
 
 fn main() {
-    let methods = [HttpMethod::Any];
+
+    let mut router = Router::new();
+
+    // routes::home::register(&mut router);
+
+
+    let methods = [
+        HttpMethod::Any
+    ];
 
     let headers = [
         "Authorization",
         "Content-Type",
         "Accept",
+        "Postman-Token"
+
     ];
 
     let server = match FatBoyServer::new() {
@@ -29,7 +43,8 @@ fn main() {
     .allow_origins(["*"])
     .cors_methods([HttpMethod::Any])
     .cors_headers(["*"])
-    .allow_credentials(true);
+    .allow_credentials(true)
+    .router(router);
 
     if let Err(error) = server.run() {
         eprintln!("Server error: {error}");

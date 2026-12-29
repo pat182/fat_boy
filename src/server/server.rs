@@ -1,12 +1,15 @@
+
 use std::{
     env,
     error::Error,
     io::Error as IoError,
     net::TcpListener,
+    sync::Arc
 };
 
 use crate::{
     http::config::{CorsConfig, HttpConfig, HttpMethod},
+    router::Router,
     server::handle_connection,
     thread_pool::ThreadPool,
 };
@@ -14,8 +17,9 @@ use crate::{
 #[derive(Debug)]
 pub struct FatBoyServer {
     listener: TcpListener,
-    http_config: HttpConfig,
-    cors_config: CorsConfig,
+    http_config: Arc<HttpConfig>,
+    cors_config: Arc<CorsConfig>,
+    router: Arc<Router>,
 }
 
 impl FatBoyServer {
@@ -28,8 +32,9 @@ impl FatBoyServer {
 
         Ok(Self {
             listener,
-            http_config: HttpConfig::new(),
-            cors_config: CorsConfig::new(),
+            http_config: Arc::new(HttpConfig::new()),
+            cors_config: Arc::new(CorsConfig::new()),
+            router: Arc::new(Router::new()),
         })
     }
 
@@ -49,16 +54,17 @@ impl FatBoyServer {
     where
         I: IntoIterator<Item = HttpMethod>,
     {
-        self.http_config = self.http_config.allow_methods(methods);
+        Arc::make_mut(&mut self.http_config).allow_methods(methods);
         self
     }
+
 
     pub fn allow_headers<I, S>(mut self, headers: I) -> Self
     where
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
-        self.http_config = self.http_config.allow_headers(headers);
+        Arc::make_mut(&mut self.http_config).allow_headers(headers);
         self
     }
 
@@ -69,7 +75,7 @@ impl FatBoyServer {
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
-        self.cors_config = self.cors_config.allow_origins(origins);
+        Arc::make_mut(&mut self.cors_config).allow_origins(origins);
         self
     }
 
@@ -77,7 +83,7 @@ impl FatBoyServer {
     where
         I: IntoIterator<Item = HttpMethod>,
     {
-        self.cors_config = self.cors_config.allow_methods(methods);
+        Arc::make_mut(&mut self.cors_config).allow_methods(methods);
         self
     }
 
@@ -86,14 +92,22 @@ impl FatBoyServer {
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
-        self.cors_config = self.cors_config.allow_headers(headers);
+        Arc::make_mut(&mut self.cors_config).allow_headers(headers);
         self
     }
 
     pub fn allow_credentials(mut self, allowed: bool) -> Self {
-        self.cors_config = self.cors_config.allow_credentials(allowed);
+        Arc::make_mut(&mut self.cors_config).allow_credentials(allowed);
         self
     }
+
+    // Router
+    pub fn router(mut self, router: Router) -> Self {
+        self.router = Arc::new(router);
+        self
+    }
+
+
     
     // Server execution
     pub fn run(&self) -> Result<(), Box<dyn Error>> {
@@ -102,8 +116,12 @@ impl FatBoyServer {
         for stream in self.listener.incoming() {
             match stream {
                 Ok(stream) => {
+                    let http_config = Arc::clone(&self.http_config);
+                    let cors_config = Arc::clone(&self.cors_config);
+                    let router = Arc::clone(&self.router);
+
                     pool.execute(move || {
-                        if let Err(error) = handle_connection(stream) {
+                        if let Err(error) = handle_connection(stream,&http_config, &cors_config,  &router) {
                             eprintln!("Failed to handle connection: {error}");
                         } else {
                             println!("Done");
