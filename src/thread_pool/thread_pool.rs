@@ -6,7 +6,7 @@ use crate::thread_pool::{
 
 #[derive(Debug)]
 pub struct ThreadPool {
-    workers: Vec<Worker>,
+    pub(crate) workers: Vec<Worker>,
     sender: Option<mpsc::Sender<Job>>,
 }
 

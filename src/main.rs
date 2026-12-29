@@ -1,5 +1,4 @@
-mod handlers;
-mod routes;
+mod app;
 
 use fat_boy::{
     http::config::HttpMethod,
@@ -11,8 +10,7 @@ fn main() {
 
     let mut router = Router::new();
 
-    routes::home::register(&mut router);
-
+    app::routes::home::register(&mut router);
 
     let methods = [
         HttpMethod::Any
@@ -38,12 +36,12 @@ fn main() {
     // HTTP configuration
     .allow_methods(methods)
     .allow_headers(headers)
-
     // CORS configuration
     .allow_origins(["*"])
     .cors_methods([HttpMethod::Any])
     .cors_headers(["*"])
     .allow_credentials(true)
+    //router
     .router(router);
 
     if let Err(error) = server.run() {
