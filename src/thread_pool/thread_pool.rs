@@ -6,7 +6,7 @@ use crate::thread_pool::{
 
 #[derive(Debug)]
 pub struct ThreadPool {
-    pub(crate) workers: Vec<Worker>,
+    workers: Vec<Worker>,
     sender: Option<mpsc::Sender<Job>>,
 }
 
@@ -32,7 +32,9 @@ impl ThreadPool{
 
         })
     }
-
+    pub fn worker_count(&self) -> usize {
+        self.workers.len()
+    }
 	pub fn execute<F>(&self, f: F) -> Result<(), std::sync::mpsc::SendError<Job>>
     where
         F: FnOnce() + Send + 'static,

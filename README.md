@@ -72,7 +72,8 @@ cargo test
 - [x] Implement basic HTTP routing.
 - [x] Support application-defined request handlers.
 - [x] Implement configurable CORS.
-- [ ] Improve error handling.
 - [ ] Implement HTTP request body parsing.
 - [ ] Expand HTTP and router test coverage.
+- [ ] Improve error handling.
+- [ ] Implement logging infrastructure.
 - [ ] Prepare initial crates.io release.

@@ -1,4 +1,3 @@
-
 use std::{
     env,
     error::Error,
@@ -10,7 +9,7 @@ use std::{
 use crate::{
     http::config::{CorsConfig, HttpConfig, HttpMethod},
     router::Router,
-    server::handle_connection,
+    server::{banner,handle_connection},
     thread_pool::ThreadPool,
 };
 
@@ -112,6 +111,12 @@ impl FatBoyServer {
     // Server execution
     pub fn run(&self) -> Result<(), Box<dyn Error>> {
         let pool = ThreadPool::new(2)?;
+
+        banner::display(
+            &self.listener.local_addr()?.to_string(),
+            pool.worker_count(),
+        );
+
 
         for stream in self.listener.incoming() {
             match stream {
