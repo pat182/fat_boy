@@ -1,7 +1,13 @@
 pub mod config;
 
-pub mod parser;
+mod header;
 
 pub mod request;
 
 pub(crate) use request::Request;
+
+pub mod response;
+ 
+pub(crate) use response::Response;
+
+
