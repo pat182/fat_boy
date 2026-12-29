@@ -24,5 +24,4 @@ Thumbs.db
 /quest.md
 
 # Temporary test application
-/src/handlers/
-/src/routes/
+/src/app/
