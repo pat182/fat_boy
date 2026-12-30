@@ -199,3 +199,53 @@ fn test_request_http_method_conversion_unsupported() {
 
     assert_eq!(request.http_method(), Err(()));
 }
+
+#[test]
+fn test_parse_valid_post_body() {
+    let raw_request = concat!(
+        "POST /users HTTP/1.1\r\n",
+        "Host: localhost:7878\r\n",
+        "Content-Length: 11\r\n",
+        "\r\n",
+        "Hello World"
+    );
+
+    let mut reader = std::io::Cursor::new(raw_request);
+
+    let request = http::Request::new(&mut reader).unwrap();
+
+    assert_eq!(request.body(), b"Hello World");
+}
+
+#[test]
+fn test_body_exceeds_max_size() {
+    let raw_request = format!(
+        "POST /upload HTTP/1.1\r\n\
+         Content-Length: {}\r\n\
+         \r\n",
+        10 * 1024 * 1024 + 1
+    );
+
+    let mut reader = std::io::Cursor::new(raw_request);
+
+    let result = http::Request::new(&mut reader);
+
+    assert!(result.is_err());
+}
+
+#[test]
+fn test_incomplete_request_body() {
+    let raw_request = concat!(
+        "POST /users HTTP/1.1\r\n",
+        "Host: localhost:7878\r\n",
+        "Content-Length: 10\r\n",
+        "\r\n",
+        "Hello"
+    );
+
+    let mut reader = std::io::Cursor::new(raw_request);
+
+    let result = http::Request::new(&mut reader);
+
+    assert!(result.is_err());
+}

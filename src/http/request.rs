@@ -23,6 +23,8 @@ impl Request {
 
         let body: Vec<u8> = Self::read_body(&mut reader, &headers)?;
 
+        // println!("{}", String::from_utf8_lossy(&body));
+
         Ok(Self {
             method,
             target,
