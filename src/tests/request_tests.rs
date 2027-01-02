@@ -1,4 +1,6 @@
  use crate::http;
+
+ 
  #[test]
  fn test_parse_valid_get_request() {
     let raw_request = concat!(
@@ -40,7 +42,7 @@ fn test_malformed_request_line() {
 
 #[test]
 fn test_request_without_headers() {
-    let raw_request = "GET / HTTP/1.1\r\n\r\n";
+    let raw_request = "GET / HTTP/1.0\r\n\r\n";
     let mut reader = std::io::Cursor::new(raw_request);
 
     let result =  http::Request::new(&mut reader).unwrap();
@@ -91,7 +93,7 @@ fn test_empty_header_name() {
 #[test]
 fn test_header_value_with_colon() {
     let raw_request = concat!(
-        "GET / HTTP/1.1\r\n",
+        "GET / HTTP/1.0\r\n",
         "Location: http://localhost:7878/home\r\n",
         "\r\n"
         );
@@ -108,7 +110,7 @@ fn test_header_value_with_colon() {
 #[test]
 fn test_empty_header_value() {
     let raw_request = concat!(
-        "GET / HTTP/1.1\r\n",
+        "GET / HTTP/1.0\r\n",
         "X-Custom-Header:\r\n",
         "\r\n"
         );
@@ -156,6 +158,18 @@ fn test_parse_valid_http_1_0_request() {
 
     assert_eq!(request.version, "HTTP/1.0");
 }
+
+#[test]
+fn test_http_1_1_requires_host_header() {
+    let raw_request = "GET / HTTP/1.1\r\n\r\n";
+
+    let mut reader = std::io::Cursor::new(raw_request);
+
+    let result = http::Request::new(&mut reader);
+
+    assert!(result.is_err());
+}
+
 #[test]
 fn test_parse_valid_query_request() {
     let raw_request = concat!(
@@ -308,7 +322,7 @@ fn test_header_value_passed_max_size() {
     let x = "a".repeat(8192);
 
     let raw_request = format!(
-        "GET / HTTP/1.1\r\n\
+        "GET / HTTP/1.0\r\n\
          Custom-Header: {}\r\n\
          \r\n",
         x
@@ -328,7 +342,7 @@ fn test_header_size_at_max_limit() {
     let d = "d".repeat(8186);
 
     let raw_request = format!(
-        "GET / HTTP/1.1\r\n\
+        "GET / HTTP/1.0\r\n\
          A: {}\r\n\
          B: {}\r\n\
          C: {}\r\n\
@@ -370,32 +384,188 @@ fn rejects_too_many_headers() {
 
     assert!(result.is_err());
 }
+
+#[test]
+fn test_crlf_split_between_buffers() {
+    let raw_request = concat!(
+        "GET / HTTP/1.1\r\n",
+        "Host: localhost\r\n",
+        "\r\n"
+    );
+
+    let cursor = std::io::Cursor::new(raw_request.as_bytes());
+
+    // Force the reader to expose only one byte at a time.
+    let mut reader = std::io::BufReader::with_capacity(1, cursor);
+
+    let request = http::Request::new(&mut reader).unwrap();
+
+    assert_eq!(request.headers.len(), 1);
+    assert_eq!(request.header("host"), Some("localhost"));
+}
+#[test]
+fn test_request_line_lf_only() {
+    let raw_request = concat!(
+        "GET / HTTP/1.1\n",
+        "Host: localhost\r\n",
+        "\r\n"
+    );
+
+    let cursor = std::io::Cursor::new(raw_request.as_bytes());
+
+    let result = http::Request::new(cursor);
+
+    assert!(result.is_err());
+}
+
 #[test]
 fn test_header_value_with_null_byte() {
-    assert!(!http::Request::is_valid_header_value("hello\0world"));
+    assert!(!http::request_validation::is_valid_header_value("hello\0world"));
 }
 
 #[test]
 fn test_header_value_with_carriage_return() {
-    assert!(!http::Request::is_valid_header_value("hello\rworld"));
+    assert!(!http::request_validation::is_valid_header_value("hello\rworld"));
 }
 
 #[test]
 fn test_header_value_with_line_feed() {
-    assert!(!http::Request::is_valid_header_value("hello\nworld"));
+    assert!(!http::request_validation::is_valid_header_value("hello\nworld"));
 }
 
 #[test]
 fn test_header_value_with_bell_character() {
-    assert!(!http::Request::is_valid_header_value("hello\x07world"));
+    assert!(!http::request_validation::is_valid_header_value("hello\x07world"));
 }
 
 #[test]
 fn test_header_value_with_delete_character() {
-    assert!(!http::Request::is_valid_header_value("hello\x7Fworld"));
+    assert!(!http::request_validation::is_valid_header_value("hello\x7Fworld"));
 }
 
-// body
+#[test]
+fn test_request_line_at_max_size() {
+    let target_size = (8 * 1024) - 15;
+    let target = format!("/{}", "a".repeat(target_size - 1));
+
+    let raw_request = format!(
+        "GET {} HTTP/1.1\r\nHost: localhost\r\n\r\n",
+        target
+    );
+
+    let cursor = std::io::Cursor::new(raw_request.as_bytes());
+
+    let result = http::Request::new(cursor);
+
+    assert!(result.is_ok());
+}
+
+#[test]
+fn test_request_line_exceeds_max_size() {
+    let target_size = (8 * 1024) - 14;
+    let target = format!("/{}", "a".repeat(target_size - 1));
+
+    let raw_request = format!(
+        "GET {} HTTP/1.1\r\nHost: localhost\r\n\r\n",
+        target
+    );
+
+    let cursor = std::io::Cursor::new(raw_request.as_bytes());
+
+    let result = http::Request::new(cursor);
+
+    assert!(result.is_err());
+}
+#[test]
+fn test_request_line_single_spaces() {
+    let raw_request = concat!(
+        "GET / HTTP/1.1\r\n",
+        "Host: localhost\r\n",
+        "\r\n"
+    );
+
+    let cursor = std::io::Cursor::new(raw_request.as_bytes());
+
+    let result = http::Request::new(cursor);
+
+    assert!(result.is_ok());
+}
+#[test]
+fn test_request_line_multiple_spaces() {
+    let raw_request = concat!(
+        "GET    /    HTTP/1.1\r\n",
+        "Host: localhost\r\n",
+        "\r\n"
+    );
+
+    let cursor = std::io::Cursor::new(raw_request.as_bytes());
+
+    let result = http::Request::new(cursor);
+
+    assert!(result.is_err());
+}
+
+#[test]
+fn test_request_line_tab_separators() {
+    let raw_request = concat!(
+        "GET\t/\tHTTP/1.1\r\n",
+        "Host: localhost\r\n",
+        "\r\n"
+    );
+
+    let cursor = std::io::Cursor::new(raw_request.as_bytes());
+
+    let result = http::Request::new(cursor);
+
+    assert!(result.is_err());
+}
+
+#[test]
+fn test_invalid_http_method_token() {
+    let raw_request = concat!(
+        "GE@T / HTTP/1.1\r\n",
+        "Host: localhost\r\n",
+        "\r\n"
+    );
+
+    let cursor = std::io::Cursor::new(raw_request.as_bytes());
+
+    let result = http::Request::new(cursor);
+
+    assert!(result.is_err());
+}
+
+#[test]
+fn test_empty_host_value() {
+    let raw_request = concat!(
+        "GET / HTTP/1.1\r\n",
+        "Host:\r\n",
+        "\r\n"
+    );
+
+    let cursor = std::io::Cursor::new(raw_request.as_bytes());
+
+    let result = http::Request::new(cursor);
+
+    assert!(result.is_err());
+}
+
+#[test]
+fn test_whitespace_only_host_value() {
+    let raw_request = concat!(
+        "GET / HTTP/1.1\r\n",
+        "Host:     \r\n",
+        "\r\n"
+    );
+
+    let cursor = std::io::Cursor::new(raw_request.as_bytes());
+
+    let result = http::Request::new(cursor);
+
+    assert!(result.is_err());
+}
+
+//===========Request BODY TESTS================
 
 #[test]
 fn test_parse_valid_post_body() {
@@ -460,4 +630,117 @@ fn test_content_length_with_transfer_encoding() {
     let result = http::Request::new(&mut reader);
 
     assert!(result.is_err());
+}
+
+
+//===========Request Host Header validation TESTS================
+#[test]
+fn test_valid_host_values() {
+    let hosts = [
+        "example.com",
+        "localhost",
+        "sub.example.com",
+        "example.com.",
+        "example.com:8080",
+        "127.0.0.1",
+        "127.0.0.1:3000",
+        "[::1]",
+        "[::1]:8080",
+        "[2001:db8::1]",
+        "[2001:db8::1]:443",
+    ];
+
+    for host in hosts {
+        let raw_request = format!(
+            "GET / HTTP/1.1\r\nHost: {}\r\n\r\n",
+            host
+        );
+
+        let cursor = std::io::Cursor::new(raw_request.as_bytes());
+        let result = http::Request::new(cursor);
+
+        assert!(result.is_ok(), "Expected valid Host: {}", host);
+    }
+}
+
+#[test]
+fn test_invalid_host_values() {
+    let hosts = [
+        "",
+        " ",
+        "example..com",
+        ".example.com",
+        "-example.com",
+        "example-.com",
+        "example.com..",
+        "example.com:abc",
+        "example.com:",
+        "example.com:65536",
+        "999.999.999.999",
+        "256.256.256.256",
+        "::1",
+        "[::1",
+        "::1]",
+        "[invalid]",
+        "[::1]:",
+        "[::1]:abc",
+        "[::1]:65536",
+        "[::1]extra",
+        "example.com:80:90",
+    ];
+
+    for host in hosts {
+        let raw_request = format!(
+            "GET / HTTP/1.1\r\nHost: {}\r\n\r\n",
+            host
+        );
+
+        let cursor = std::io::Cursor::new(raw_request.as_bytes());
+        let result = http::Request::new(cursor);
+
+        assert!(result.is_err(), "Expected invalid Host: {:?}", host);
+    }
+}
+
+#[test]
+fn test_host_port_boundaries() {
+    let valid_hosts = [
+        "example.com:0",
+        "example.com:1",
+        "example.com:65535",
+    ];
+
+    let invalid_hosts = [
+        "example.com:-1",
+        "example.com:65536",
+        "example.com:999999",
+    ];
+
+    for host in valid_hosts {
+        let raw_request = format!(
+            "GET / HTTP/1.1\r\nHost: {}\r\n\r\n",
+            host
+        );
+
+        let cursor = std::io::Cursor::new(raw_request.as_bytes());
+        assert!(
+            http::Request::new(cursor).is_ok(),
+            "Expected valid Host: {}",
+            host
+        );
+    }
+
+    for host in invalid_hosts {
+        let raw_request = format!(
+            "GET / HTTP/1.1\r\nHost: {}\r\n\r\n",
+            host
+        );
+
+        let cursor = std::io::Cursor::new(raw_request.as_bytes());
+        assert!(
+            http::Request::new(cursor).is_err(),
+            "Expected invalid Host: {}",
+            host
+        );
+    }
 }

@@ -4,8 +4,11 @@ use std::{
     Error, ErrorKind, Result},
     collections::HashMap,
 };
-use crate::http::config::HttpMethod;
-    
+
+use crate::http::{
+    config::HttpMethod,
+    request_validation::{is_valid_host_value, is_valid_http_token,is_valid_header_value}
+};
 
 #[derive(Debug)]
 pub struct Request {
@@ -17,6 +20,7 @@ pub struct Request {
 }
 impl Request {
     const MAX_HEADER_VALUE_SIZE: usize = 8 * 1024; // 8 KB
+    const MAX_REQUEST_LINE_SIZE: usize = 8 * 1024; // 8 KB
     const MAX_BODY_SIZE: usize = 10 * 1024 * 1024; // 10 MB
     const MAX_HEADER_SIZE: usize = 32 * 1024; // 32 KB
     const MAX_HEADER_COUNT: usize = 100;
@@ -25,7 +29,7 @@ impl Request {
 
         let (method, target, version) = Self::read_request_line(&mut reader)?;
         
-        let headers: HashMap<String, String> = Self::read_headers(&mut reader)?;
+        let headers: HashMap<String, String> = Self::read_headers(&mut reader, &version)?;
 
         let body: Vec<u8> = Self::read_body(&mut reader, &headers)?;
 
@@ -36,47 +40,75 @@ impl Request {
             headers,
             body
         })
-
-
     }
 
-    fn is_valid_header_name(name: &str) -> bool {
-        !name.is_empty() &&
-        name.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() ||
-            b"!#$%&'*+-.^_`|~".contains(&byte)
-        })
-    }
-    fn read_request_line<R: BufRead>(reader: &mut R) -> Result<(String, String, String)>{
-        let mut request_line = String::new();
+    fn read_request_line<R: BufRead>(reader: &mut R) -> Result<(String, String, String)> {
+        let mut request_line = Vec::new();
 
-        if reader.read_line(&mut request_line)? == 0 {
-            return Err(Error::from(ErrorKind::UnexpectedEof));
+        loop {
+            let available = reader.fill_buf()?;
+
+            if available.is_empty() {
+                return Err(Error::from(ErrorKind::UnexpectedEof));
+            }
+
+            let newline_pos = available.iter().position(|&byte| byte == b'\n');
+
+            let length = match newline_pos {
+                Some(pos) => pos + 1,
+                None => available.len(),
+            };
+
+            if length > Self::MAX_REQUEST_LINE_SIZE.saturating_sub(request_line.len()) {
+                return Err(Error::from(ErrorKind::InvalidData));
+            }
+
+            request_line.extend_from_slice(&available[..length]);
+            reader.consume(length);
+
+            if newline_pos.is_some() {
+                break;
+            }
         }
 
-        let mut parts = request_line.split_whitespace();
+        if !request_line.ends_with(b"\r\n") {
+            return Err(Error::from(ErrorKind::InvalidData));
+        }
 
-        let method = parts.next().ok_or(Error::from(ErrorKind::InvalidData))?.to_string();
-        let target = parts.next().ok_or(Error::from(ErrorKind::InvalidData))?.to_string();
-        let version = parts.next().ok_or(Error::from(ErrorKind::InvalidData))?.to_string();
+        let request_line = String::from_utf8(request_line)
+            .map_err(|_| Error::from(ErrorKind::InvalidData))?;
+        
+        let request_line = request_line
+            .strip_suffix("\r\n")
+            .ok_or(Error::from(ErrorKind::InvalidData))?;
+
+        let mut parts = request_line.split(' ');
+
+        let method: String = parts.next().ok_or(Error::from(ErrorKind::InvalidData))?.to_string();
+        if !is_valid_http_token(&method) {
+            return Err(Error::from(ErrorKind::InvalidData));
+        }
+
+        let target: String = parts.next().ok_or(Error::from(ErrorKind::InvalidData))?.to_string();
+        let version: String = parts.next().ok_or(Error::from(ErrorKind::InvalidData))?.to_string();
+
+        if method.is_empty() || target.is_empty() || version.is_empty() || parts.next().is_some() {
+            return Err(Error::from(ErrorKind::InvalidData));
+        }
 
         if version != "HTTP/1.0" && version != "HTTP/1.1" {
             return Err(Error::from(ErrorKind::InvalidData));
         }
         
-        if parts.next().is_some() {
-            return Err(Error::from(ErrorKind::InvalidData));
-        }
-
 
         Ok( (method,target,version) )
     }
-    pub(crate) fn is_valid_header_value(value: &str) -> bool {
-        value.chars().all(|ch| {
-            ch == '\t' || !ch.is_control()
-        })
-    }
-    fn read_header_line<R: BufRead>(reader: &mut R, line: &mut Vec<u8>, remaining: usize,) -> Result<usize> {
+
+    fn read_header_line<R: BufRead>(
+        reader: &mut R,
+        line: &mut Vec<u8>,
+        remaining: usize,
+    ) -> Result<usize> {
         line.clear();
 
         loop {
@@ -86,11 +118,36 @@ impl Request {
                 return Err(Error::from(ErrorKind::UnexpectedEof));
             }
 
-            let length = available
-                .iter()
-                .position(|&byte| byte == b'\n')
-                .map(|position| position + 1)
-                .unwrap_or(available.len());
+            if line.ends_with(b"\r") && available[0] != b'\n' {
+                return Err(Error::from(ErrorKind::InvalidData));
+            }
+
+            let mut length = available.len();
+            let mut found_crlf = false;
+
+            for i in 0..available.len() {
+                match available[i] {
+                    b'\n' => {
+                        if i == 0 {
+                            if !line.ends_with(b"\r") {
+                                return Err(Error::from(ErrorKind::InvalidData));
+                            }
+                        } else if available[i - 1] != b'\r' {
+                            return Err(Error::from(ErrorKind::InvalidData));
+                        }
+
+                        length = i + 1;
+                        found_crlf = true;
+                        break;
+                    }
+
+                    b'\r' if i + 1 < available.len() && available[i + 1] != b'\n' => {
+                        return Err(Error::from(ErrorKind::InvalidData));
+                    }
+
+                    _ => {}
+                }
+            }
 
             if length > remaining.saturating_sub(line.len()) {
                 return Err(Error::from(ErrorKind::InvalidData));
@@ -99,13 +156,13 @@ impl Request {
             line.extend_from_slice(&available[..length]);
             reader.consume(length);
 
-            if line.ends_with(b"\n") {
+            if found_crlf {
                 return Ok(line.len());
             }
         }
     }
 
-    fn read_headers<R: BufRead>(reader: &mut R) -> Result<HashMap<String, String>> {
+    fn read_headers<R: BufRead>(reader: &mut R, version: &str) -> Result<HashMap<String, String>> {
         let mut headers = HashMap::new();
         let mut line = Vec::new();
         let mut total_header_size = 0;
@@ -117,7 +174,7 @@ impl Request {
 
             total_header_size += line_size;
 
-            if line == b"\r\n" || line == b"\n" {
+            if line == b"\r\n" {
                 break;
             }
 
@@ -125,18 +182,23 @@ impl Request {
                 .map_err(|_| Error::from(ErrorKind::InvalidData))?;
 
             let (key, value) = line
-                .trim_end_matches(['\r', '\n'])
+                .strip_suffix("\r\n")
+                .ok_or(Error::from(ErrorKind::InvalidData))?
                 .split_once(':')
                 .ok_or(Error::from(ErrorKind::InvalidData))?;
 
             let key = key.to_lowercase();
-            let value = value.trim();
-
-            if !Self::is_valid_header_name(&key) {
+            let value = value.trim_matches([' ', '\t']);
+            
+            if !is_valid_http_token(&key) {
                 return Err(Error::from(ErrorKind::InvalidData));
             }
 
-            if !Self::is_valid_header_value(value) {
+            if !is_valid_header_value(value) {
+                return Err(Error::from(ErrorKind::InvalidData));
+            }
+
+            if key == "host" && !is_valid_host_value(value) {
                 return Err(Error::from(ErrorKind::InvalidData));
             }
 
@@ -147,12 +209,18 @@ impl Request {
             if headers.insert(key, value.to_string()).is_some() {
                 return Err(Error::from(ErrorKind::InvalidData));
             }
+
             if headers.len() > Self::MAX_HEADER_COUNT {
                 return Err(Error::from(ErrorKind::InvalidData));
             }
 
+           
+            
+
         }
-        // print!("Headers: {headers:#?}\n");
+        if version == "HTTP/1.1" && !headers.contains_key("host") {
+            return Err(Error::from(ErrorKind::InvalidData));
+        }
         Ok(headers)
     }
 
@@ -162,12 +230,17 @@ impl Request {
             return Err(Error::from(ErrorKind::InvalidData));
         }
 
-        let content_length = headers
-        .get("content-length")
-        .map(|value| value.parse::<usize>())
-        .transpose()
-        .map_err(|_| Error::from(ErrorKind::InvalidData))?
-        .unwrap_or(0);
+        let content_length = match headers.get("content-length") {
+            Some(value) => {
+                if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+                    return Err(Error::from(ErrorKind::InvalidData));
+                }
+
+                value.parse::<usize>()
+                    .map_err(|_| Error::from(ErrorKind::InvalidData))?
+            }
+            None => 0,
+        };
 
         if content_length > Self::MAX_BODY_SIZE {
             return Err(Error::from(ErrorKind::InvalidData));
@@ -177,10 +250,10 @@ impl Request {
         reader.read_exact(&mut body)?;
 
 
-
         Ok(body)
 
     }
+
 
     pub fn http_method(&self) -> std::result::Result<HttpMethod, ()> {
         HttpMethod::try_from(self.method.as_str())

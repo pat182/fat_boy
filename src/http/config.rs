@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+/// Supported HTTP methods in FatBoy.
 #[derive(Debug, PartialEq, Eq, Hash, Clone)]
 pub enum HttpMethod {
     Get,
@@ -24,7 +25,9 @@ const DEFAULT_ALLOWED_HEADERS: &[&str] = &[
     "cache-control",
     "authorization",
 ];
-
+/// Converts an HTTP method string into a supported `HttpMethod`.
+///
+/// Returns `Err(())` if the method is not supported by FatBoy.
 impl TryFrom<&str> for HttpMethod {
     type Error = ();
 
