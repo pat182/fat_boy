@@ -1,4 +1,6 @@
  use crate::http;
+
+ 
  #[test]
  fn test_parse_valid_get_request() {
     let raw_request = concat!(
@@ -370,6 +372,40 @@ fn rejects_too_many_headers() {
 
     assert!(result.is_err());
 }
+
+#[test]
+fn test_crlf_split_between_buffers() {
+    let raw_request = concat!(
+        "GET / HTTP/1.1\r\n",
+        "Host: localhost\r\n",
+        "\r\n"
+    );
+
+    let cursor = std::io::Cursor::new(raw_request.as_bytes());
+
+    // Force the reader to expose only one byte at a time.
+    let mut reader = std::io::BufReader::with_capacity(1, cursor);
+
+    let request = http::Request::new(&mut reader).unwrap();
+
+    assert_eq!(request.headers.len(), 1);
+    assert_eq!(request.header("host"), Some("localhost"));
+}
+#[test]
+fn test_request_line_lf_only() {
+    let raw_request = concat!(
+        "GET / HTTP/1.1\n",
+        "Host: localhost\r\n",
+        "\r\n"
+    );
+
+    let cursor = std::io::Cursor::new(raw_request.as_bytes());
+
+    let result = http::Request::new(cursor);
+
+    assert!(result.is_err());
+}
+
 #[test]
 fn test_header_value_with_null_byte() {
     assert!(!http::Request::is_valid_header_value("hello\0world"));

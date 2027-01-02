@@ -54,6 +54,9 @@ impl Request {
             return Err(Error::from(ErrorKind::UnexpectedEof));
         }
 
+        if !request_line.ends_with("\r\n") {
+            return Err(Error::from(ErrorKind::InvalidData));
+        }
         let mut parts = request_line.split_whitespace();
 
         let method = parts.next().ok_or(Error::from(ErrorKind::InvalidData))?.to_string();
@@ -76,7 +79,11 @@ impl Request {
             ch == '\t' || !ch.is_control()
         })
     }
-    fn read_header_line<R: BufRead>(reader: &mut R, line: &mut Vec<u8>, remaining: usize,) -> Result<usize> {
+    fn read_header_line<R: BufRead>(
+        reader: &mut R,
+        line: &mut Vec<u8>,
+        remaining: usize,
+    ) -> Result<usize> {
         line.clear();
 
         loop {
@@ -86,11 +93,36 @@ impl Request {
                 return Err(Error::from(ErrorKind::UnexpectedEof));
             }
 
-            let length = available
-                .iter()
-                .position(|&byte| byte == b'\n')
-                .map(|position| position + 1)
-                .unwrap_or(available.len());
+            if line.ends_with(b"\r") && available[0] != b'\n' {
+                return Err(Error::from(ErrorKind::InvalidData));
+            }
+
+            let mut length = available.len();
+            let mut found_crlf = false;
+
+            for i in 0..available.len() {
+                match available[i] {
+                    b'\n' => {
+                        if i == 0 {
+                            if !line.ends_with(b"\r") {
+                                return Err(Error::from(ErrorKind::InvalidData));
+                            }
+                        } else if available[i - 1] != b'\r' {
+                            return Err(Error::from(ErrorKind::InvalidData));
+                        }
+
+                        length = i + 1;
+                        found_crlf = true;
+                        break;
+                    }
+
+                    b'\r' if i + 1 < available.len() && available[i + 1] != b'\n' => {
+                        return Err(Error::from(ErrorKind::InvalidData));
+                    }
+
+                    _ => {}
+                }
+            }
 
             if length > remaining.saturating_sub(line.len()) {
                 return Err(Error::from(ErrorKind::InvalidData));
@@ -99,7 +131,7 @@ impl Request {
             line.extend_from_slice(&available[..length]);
             reader.consume(length);
 
-            if line.ends_with(b"\n") {
+            if found_crlf {
                 return Ok(line.len());
             }
         }
@@ -117,7 +149,7 @@ impl Request {
 
             total_header_size += line_size;
 
-            if line == b"\r\n" || line == b"\n" {
+            if line == b"\r\n" {
                 break;
             }
 
@@ -125,7 +157,8 @@ impl Request {
                 .map_err(|_| Error::from(ErrorKind::InvalidData))?;
 
             let (key, value) = line
-                .trim_end_matches(['\r', '\n'])
+                .strip_suffix("\r\n")
+                .ok_or(Error::from(ErrorKind::InvalidData))?
                 .split_once(':')
                 .ok_or(Error::from(ErrorKind::InvalidData))?;
 
@@ -147,6 +180,7 @@ impl Request {
             if headers.insert(key, value.to_string()).is_some() {
                 return Err(Error::from(ErrorKind::InvalidData));
             }
+
             if headers.len() > Self::MAX_HEADER_COUNT {
                 return Err(Error::from(ErrorKind::InvalidData));
             }
@@ -162,12 +196,17 @@ impl Request {
             return Err(Error::from(ErrorKind::InvalidData));
         }
 
-        let content_length = headers
-        .get("content-length")
-        .map(|value| value.parse::<usize>())
-        .transpose()
-        .map_err(|_| Error::from(ErrorKind::InvalidData))?
-        .unwrap_or(0);
+        let content_length = match headers.get("content-length") {
+            Some(value) => {
+                if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+                    return Err(Error::from(ErrorKind::InvalidData));
+                }
+
+                value.parse::<usize>()
+                    .map_err(|_| Error::from(ErrorKind::InvalidData))?
+            }
+            None => 0,
+        };
 
         if content_length > Self::MAX_BODY_SIZE {
             return Err(Error::from(ErrorKind::InvalidData));
@@ -175,7 +214,6 @@ impl Request {
 
         let mut body = vec![0; content_length];
         reader.read_exact(&mut body)?;
-
 
 
         Ok(body)
