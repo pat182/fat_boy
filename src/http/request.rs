@@ -16,6 +16,10 @@ pub struct Request {
     pub(crate) body: Vec<u8>,
 }
 impl Request {
+    const MAX_HEADER_VALUE_SIZE: usize = 8 * 1024; // 8 KB
+    const MAX_BODY_SIZE: usize = 10 * 1024 * 1024; // 10 MB
+    const MAX_HEADER_SIZE: usize = 32 * 1024; // 32 KB
+    const MAX_HEADER_COUNT: usize = 100;
 
     pub fn new<R: BufRead>(mut reader: R) -> Result<Self> {
 
@@ -24,13 +28,6 @@ impl Request {
         let headers: HashMap<String, String> = Self::read_headers(&mut reader)?;
 
         let body: Vec<u8> = Self::read_body(&mut reader, &headers)?;
-
-
-        println!("{:#?}", method);
-        println!("{:#?}", target);
-        println!("{:#?}", version);
-        println!("{:#?}", headers);
-        println!("{:#?}", String::from_utf8_lossy(&body));
 
         Ok(Self {
             method,
@@ -42,6 +39,7 @@ impl Request {
 
 
     }
+
     fn is_valid_header_name(name: &str) -> bool {
         !name.is_empty() &&
         name.bytes().all(|byte| {
@@ -73,41 +71,97 @@ impl Request {
 
         Ok( (method,target,version) )
     }
+    pub(crate) fn is_valid_header_value(value: &str) -> bool {
+        value.chars().all(|ch| {
+            ch == '\t' || !ch.is_control()
+        })
+    }
+    fn read_header_line<R: BufRead>(reader: &mut R, line: &mut Vec<u8>, remaining: usize,) -> Result<usize> {
+        line.clear();
 
-    fn read_headers<R: BufRead>(reader: &mut R) -> Result<HashMap<String, String>> {
-        let mut headers = HashMap::new();
-        let mut line = String::new();
-        
         loop {
-            line.clear();
+            let available = reader.fill_buf()?;
 
-            if reader.read_line(&mut line)? == 0 {
+            if available.is_empty() {
                 return Err(Error::from(ErrorKind::UnexpectedEof));
             }
 
-            if line == "\r\n" || line == "\n" {
+            let length = available
+                .iter()
+                .position(|&byte| byte == b'\n')
+                .map(|position| position + 1)
+                .unwrap_or(available.len());
+
+            if length > remaining.saturating_sub(line.len()) {
+                return Err(Error::from(ErrorKind::InvalidData));
+            }
+
+            line.extend_from_slice(&available[..length]);
+            reader.consume(length);
+
+            if line.ends_with(b"\n") {
+                return Ok(line.len());
+            }
+        }
+    }
+
+    fn read_headers<R: BufRead>(reader: &mut R) -> Result<HashMap<String, String>> {
+        let mut headers = HashMap::new();
+        let mut line = Vec::new();
+        let mut total_header_size = 0;
+
+        loop {
+            let remaining = Self::MAX_HEADER_SIZE - total_header_size;
+
+            let line_size = Self::read_header_line(reader, &mut line, remaining)?;
+
+            total_header_size += line_size;
+
+            if line == b"\r\n" || line == b"\n" {
                 break;
             }
 
-            let (key, value) = line
-            .trim_end_matches(['\r', '\n'])
-            .split_once(':')
-            .ok_or(Error::from(ErrorKind::InvalidData))?;
+            let line = std::str::from_utf8(&line)
+                .map_err(|_| Error::from(ErrorKind::InvalidData))?;
 
-            let key = key.trim().to_lowercase();
+            let (key, value) = line
+                .trim_end_matches(['\r', '\n'])
+                .split_once(':')
+                .ok_or(Error::from(ErrorKind::InvalidData))?;
+
+            let key = key.to_lowercase();
+            let value = value.trim();
+
             if !Self::is_valid_header_name(&key) {
                 return Err(Error::from(ErrorKind::InvalidData));
             }
-            if headers.insert(key, value.trim().to_string()).is_some() {
+
+            if !Self::is_valid_header_value(value) {
                 return Err(Error::from(ErrorKind::InvalidData));
             }
+
+            if value.len() > Self::MAX_HEADER_VALUE_SIZE {
+                return Err(Error::from(ErrorKind::InvalidData));
+            }
+
+            if headers.insert(key, value.to_string()).is_some() {
+                return Err(Error::from(ErrorKind::InvalidData));
+            }
+            if headers.len() > Self::MAX_HEADER_COUNT {
+                return Err(Error::from(ErrorKind::InvalidData));
+            }
+
         }
-
+        // print!("Headers: {headers:#?}\n");
         Ok(headers)
-
     }
 
     fn read_body<R: BufRead>(reader: &mut R,headers: &HashMap<String, String>) -> Result<Vec<u8>> {
+
+        if headers.contains_key("transfer-encoding") {
+            return Err(Error::from(ErrorKind::InvalidData));
+        }
+
         let content_length = headers
         .get("content-length")
         .map(|value| value.parse::<usize>())
@@ -115,9 +169,7 @@ impl Request {
         .map_err(|_| Error::from(ErrorKind::InvalidData))?
         .unwrap_or(0);
 
-        const MAX_BODY_SIZE: usize = 10 * 1024 * 1024; // 10 MB
-
-        if content_length > MAX_BODY_SIZE {
+        if content_length > Self::MAX_BODY_SIZE {
             return Err(Error::from(ErrorKind::InvalidData));
         }
 
