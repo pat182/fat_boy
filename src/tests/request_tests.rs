@@ -201,6 +201,81 @@ fn test_request_http_method_conversion_unsupported() {
 }
 
 #[test]
+fn test_header_name_with_invalid_character() {
+    let raw_request = concat!(
+        "GET / HTTP/1.1\r\n",
+        "Bad@Header: value\r\n",
+        "\r\n"
+    );
+
+    let mut reader = std::io::Cursor::new(raw_request);
+
+    assert!(http::Request::new(&mut reader).is_err());
+}
+
+#[test]
+fn test_header_name_with_spaces() {
+    let raw_request = concat!(
+        "GET / HTTP/1.1\r\n",
+        "Invalid Header: value\r\n",
+        "\r\n"
+    );
+
+    let mut reader = std::io::Cursor::new(raw_request);
+
+    assert!(http::Request::new(&mut reader).is_err());
+
+}
+#[test]
+fn test_duplicate_header_same_value() {
+    let raw_request = concat!(
+        "GET / HTTP/1.1\r\n",
+        "Host: localhost\r\n",
+        "Host: localhost\r\n",
+        "\r\n"
+    );
+
+    let mut reader = std::io::Cursor::new(raw_request);
+
+    let result = http::Request::new(&mut reader);
+
+    assert!(result.is_err());
+}
+
+#[test]
+fn test_duplicate_header_different_values() {
+    let raw_request = concat!(
+        "GET / HTTP/1.1\r\n",
+        "Accept: application/json\r\n",
+        "Accept: text/plain\r\n",
+        "\r\n"
+    );
+
+    let mut reader = std::io::Cursor::new(raw_request);
+
+    let result = http::Request::new(&mut reader);
+
+    assert!(result.is_err());
+}
+
+#[test]
+fn test_duplicate_header_different_case() {
+    let raw_request = concat!(
+        "GET / HTTP/1.1\r\n",
+        "Host: localhost\r\n",
+        "HOST: example.com\r\n",
+        "\r\n"
+    );
+
+    let mut reader = std::io::Cursor::new(raw_request);
+
+    let result = http::Request::new(&mut reader);
+
+    assert!(result.is_err());
+}
+// body
+
+#[test]
 fn test_parse_valid_post_body() {
     let raw_request = concat!(
         "POST /users HTTP/1.1\r\n",
