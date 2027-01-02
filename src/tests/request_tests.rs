@@ -431,7 +431,41 @@ fn test_header_value_with_delete_character() {
     assert!(!http::Request::is_valid_header_value("hello\x7Fworld"));
 }
 
-// body
+#[test]
+fn test_request_line_at_max_size() {
+    let target_size = (8 * 1024) - 15;
+    let target = format!("/{}", "a".repeat(target_size - 1));
+
+    let raw_request = format!(
+        "GET {} HTTP/1.1\r\nHost: localhost\r\n\r\n",
+        target
+    );
+
+    let cursor = std::io::Cursor::new(raw_request.as_bytes());
+
+    let result = http::Request::new(cursor);
+
+    assert!(result.is_ok());
+}
+
+#[test]
+fn test_request_line_exceeds_max_size() {
+    let target_size = (8 * 1024) - 14;
+    let target = format!("/{}", "a".repeat(target_size - 1));
+
+    let raw_request = format!(
+        "GET {} HTTP/1.1\r\nHost: localhost\r\n\r\n",
+        target
+    );
+
+    let cursor = std::io::Cursor::new(raw_request.as_bytes());
+
+    let result = http::Request::new(cursor);
+
+    assert!(result.is_err());
+}
+
+//===========Request BODY TESTS========================
 
 #[test]
 fn test_parse_valid_post_body() {

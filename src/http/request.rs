@@ -17,6 +17,7 @@ pub struct Request {
 }
 impl Request {
     const MAX_HEADER_VALUE_SIZE: usize = 8 * 1024; // 8 KB
+    const MAX_REQUEST_LINE_SIZE: usize = 8 * 1024; // 8 KB
     const MAX_BODY_SIZE: usize = 10 * 1024 * 1024; // 10 MB
     const MAX_HEADER_SIZE: usize = 32 * 1024; // 32 KB
     const MAX_HEADER_COUNT: usize = 100;
@@ -47,21 +48,47 @@ impl Request {
             b"!#$%&'*+-.^_`|~".contains(&byte)
         })
     }
-    fn read_request_line<R: BufRead>(reader: &mut R) -> Result<(String, String, String)>{
-        let mut request_line = String::new();
+    fn read_request_line<R: BufRead>(reader: &mut R) -> Result<(String, String, String)> {
+        let mut request_line = Vec::new();
 
-        if reader.read_line(&mut request_line)? == 0 {
-            return Err(Error::from(ErrorKind::UnexpectedEof));
+        loop {
+            let available = reader.fill_buf()?;
+
+            if available.is_empty() {
+                return Err(Error::from(ErrorKind::UnexpectedEof));
+            }
+
+            let newline_pos = available.iter().position(|&byte| byte == b'\n');
+
+            let length = match newline_pos {
+                Some(pos) => pos + 1,
+                None => available.len(),
+            };
+
+            if length > Self::MAX_REQUEST_LINE_SIZE.saturating_sub(request_line.len()) {
+                return Err(Error::from(ErrorKind::InvalidData));
+            }
+
+            request_line.extend_from_slice(&available[..length]);
+            reader.consume(length);
+
+            if newline_pos.is_some() {
+                break;
+            }
         }
 
-        if !request_line.ends_with("\r\n") {
+        if !request_line.ends_with(b"\r\n") {
             return Err(Error::from(ErrorKind::InvalidData));
         }
-        let mut parts = request_line.split_whitespace();
 
-        let method = parts.next().ok_or(Error::from(ErrorKind::InvalidData))?.to_string();
-        let target = parts.next().ok_or(Error::from(ErrorKind::InvalidData))?.to_string();
-        let version = parts.next().ok_or(Error::from(ErrorKind::InvalidData))?.to_string();
+        let request_line = String::from_utf8(request_line)
+            .map_err(|_| Error::from(ErrorKind::InvalidData))?;
+        
+        let mut parts = request_line.split_whitespace();
+        
+        let method: String = parts.next().ok_or(Error::from(ErrorKind::InvalidData))?.to_string();
+        let target: String = parts.next().ok_or(Error::from(ErrorKind::InvalidData))?.to_string();
+        let version: String = parts.next().ok_or(Error::from(ErrorKind::InvalidData))?.to_string();
 
         if version != "HTTP/1.0" && version != "HTTP/1.1" {
             return Err(Error::from(ErrorKind::InvalidData));
@@ -74,6 +101,7 @@ impl Request {
 
         Ok( (method,target,version) )
     }
+
     pub(crate) fn is_valid_header_value(value: &str) -> bool {
         value.chars().all(|ch| {
             ch == '\t' || !ch.is_control()
