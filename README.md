@@ -1,4 +1,4 @@
-# 🦀FatBoy
+# 🦀 FatBoy
 
 FatBoy is a learning project focused on Rust systems programming, aimed at refreshing and strengthening programming fundamentals and concepts (shaking off the rust(pun intended)).
 
@@ -77,3 +77,8 @@ cargo test
 - [ ] Improve error handling.
 - [ ] Implement logging infrastructure.
 - [ ] Prepare initial crates.io release.
+
+
+## Readme
+
+- [HTTP](src/http/README.md) — HTTP request parsing, validation, and response handling.

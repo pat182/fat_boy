@@ -4,8 +4,11 @@ use std::{
     Error, ErrorKind, Result},
     collections::HashMap,
 };
-use crate::http::config::HttpMethod;
-    
+
+use crate::http::{
+    config::HttpMethod,
+    request_validation::{is_valid_host_value, is_valid_http_token,is_valid_header_value}
+};
 
 #[derive(Debug)]
 pub struct Request {
@@ -26,7 +29,7 @@ impl Request {
 
         let (method, target, version) = Self::read_request_line(&mut reader)?;
         
-        let headers: HashMap<String, String> = Self::read_headers(&mut reader)?;
+        let headers: HashMap<String, String> = Self::read_headers(&mut reader, &version)?;
 
         let body: Vec<u8> = Self::read_body(&mut reader, &headers)?;
 
@@ -37,17 +40,8 @@ impl Request {
             headers,
             body
         })
-
-
     }
 
-    fn is_valid_header_name(name: &str) -> bool {
-        !name.is_empty() &&
-        name.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() ||
-            b"!#$%&'*+-.^_`|~".contains(&byte)
-        })
-    }
     fn read_request_line<R: BufRead>(reader: &mut R) -> Result<(String, String, String)> {
         let mut request_line = Vec::new();
 
@@ -84,29 +78,32 @@ impl Request {
         let request_line = String::from_utf8(request_line)
             .map_err(|_| Error::from(ErrorKind::InvalidData))?;
         
-        let mut parts = request_line.split_whitespace();
-        
+        let request_line = request_line
+            .strip_suffix("\r\n")
+            .ok_or(Error::from(ErrorKind::InvalidData))?;
+
+        let mut parts = request_line.split(' ');
+
         let method: String = parts.next().ok_or(Error::from(ErrorKind::InvalidData))?.to_string();
+        if !is_valid_http_token(&method) {
+            return Err(Error::from(ErrorKind::InvalidData));
+        }
+
         let target: String = parts.next().ok_or(Error::from(ErrorKind::InvalidData))?.to_string();
         let version: String = parts.next().ok_or(Error::from(ErrorKind::InvalidData))?.to_string();
+
+        if method.is_empty() || target.is_empty() || version.is_empty() || parts.next().is_some() {
+            return Err(Error::from(ErrorKind::InvalidData));
+        }
 
         if version != "HTTP/1.0" && version != "HTTP/1.1" {
             return Err(Error::from(ErrorKind::InvalidData));
         }
         
-        if parts.next().is_some() {
-            return Err(Error::from(ErrorKind::InvalidData));
-        }
-
 
         Ok( (method,target,version) )
     }
 
-    pub(crate) fn is_valid_header_value(value: &str) -> bool {
-        value.chars().all(|ch| {
-            ch == '\t' || !ch.is_control()
-        })
-    }
     fn read_header_line<R: BufRead>(
         reader: &mut R,
         line: &mut Vec<u8>,
@@ -165,7 +162,7 @@ impl Request {
         }
     }
 
-    fn read_headers<R: BufRead>(reader: &mut R) -> Result<HashMap<String, String>> {
+    fn read_headers<R: BufRead>(reader: &mut R, version: &str) -> Result<HashMap<String, String>> {
         let mut headers = HashMap::new();
         let mut line = Vec::new();
         let mut total_header_size = 0;
@@ -191,13 +188,17 @@ impl Request {
                 .ok_or(Error::from(ErrorKind::InvalidData))?;
 
             let key = key.to_lowercase();
-            let value = value.trim();
-
-            if !Self::is_valid_header_name(&key) {
+            let value = value.trim_matches([' ', '\t']);
+            
+            if !is_valid_http_token(&key) {
                 return Err(Error::from(ErrorKind::InvalidData));
             }
 
-            if !Self::is_valid_header_value(value) {
+            if !is_valid_header_value(value) {
+                return Err(Error::from(ErrorKind::InvalidData));
+            }
+
+            if key == "host" && !is_valid_host_value(value) {
                 return Err(Error::from(ErrorKind::InvalidData));
             }
 
@@ -213,8 +214,13 @@ impl Request {
                 return Err(Error::from(ErrorKind::InvalidData));
             }
 
+           
+            
+
         }
-        // print!("Headers: {headers:#?}\n");
+        if version == "HTTP/1.1" && !headers.contains_key("host") {
+            return Err(Error::from(ErrorKind::InvalidData));
+        }
         Ok(headers)
     }
 
@@ -247,6 +253,7 @@ impl Request {
         Ok(body)
 
     }
+
 
     pub fn http_method(&self) -> std::result::Result<HttpMethod, ()> {
         HttpMethod::try_from(self.method.as_str())
