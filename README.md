@@ -1,6 +1,6 @@
-# FatBoy
+# 🦀FatBoy
 
-FatBoy is a learning project focused on re-understanding the fundamentals of HTTP servers, TCP networking, concurrency (multithreaded approach), and Rust systems programming.
+FatBoy is a learning project focused on Rust systems programming, aimed at refreshing and strengthening programming fundamentals and concepts (shaking off the rust(pun intended)).
 
 The project aims to evolve into a lightweight, reusable HTTP framework built from the ground up using Rust.
 
@@ -72,7 +72,7 @@ cargo test
 - [x] Implement basic HTTP routing.
 - [x] Support application-defined request handlers.
 - [x] Implement configurable CORS.
-- [ ] Implement HTTP request body parsing.
+- [x] Implement HTTP request body parsing.
 - [ ] Expand HTTP and router test coverage.
 - [ ] Improve error handling.
 - [ ] Implement logging infrastructure.
