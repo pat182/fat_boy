@@ -17,11 +17,8 @@ fn main() {
     ];
 
     let headers = [
-        "Authorization",
-        "Content-Type",
-        "Accept",
+        "x-test",
         "Postman-Token"
-
     ];
 
     let server = match FatBoyServer::new() {

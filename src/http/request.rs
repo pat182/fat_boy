@@ -1,5 +1,7 @@
 use std::{
-    io::{BufRead, Read, Error, ErrorKind, Result},
+    io::{BufRead, 
+        // Read, 
+    Error, ErrorKind, Result},
     collections::HashMap,
 };
 use crate::http::config::HttpMethod;
@@ -23,7 +25,12 @@ impl Request {
 
         let body: Vec<u8> = Self::read_body(&mut reader, &headers)?;
 
-        // println!("{}", String::from_utf8_lossy(&body));
+
+        println!("{:#?}", method);
+        println!("{:#?}", target);
+        println!("{:#?}", version);
+        println!("{:#?}", headers);
+        println!("{:#?}", String::from_utf8_lossy(&body));
 
         Ok(Self {
             method,
@@ -35,7 +42,13 @@ impl Request {
 
 
     }
-
+    fn is_valid_header_name(name: &str) -> bool {
+        !name.is_empty() &&
+        name.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() ||
+            b"!#$%&'*+-.^_`|~".contains(&byte)
+        })
+    }
     fn read_request_line<R: BufRead>(reader: &mut R) -> Result<(String, String, String)>{
         let mut request_line = String::new();
 
@@ -64,7 +77,7 @@ impl Request {
     fn read_headers<R: BufRead>(reader: &mut R) -> Result<HashMap<String, String>> {
         let mut headers = HashMap::new();
         let mut line = String::new();
-
+        
         loop {
             line.clear();
 
@@ -82,11 +95,9 @@ impl Request {
             .ok_or(Error::from(ErrorKind::InvalidData))?;
 
             let key = key.trim().to_lowercase();
-
-            if key.is_empty() {
+            if !Self::is_valid_header_name(&key) {
                 return Err(Error::from(ErrorKind::InvalidData));
             }
-
             if headers.insert(key, value.trim().to_string()).is_some() {
                 return Err(Error::from(ErrorKind::InvalidData));
             }
