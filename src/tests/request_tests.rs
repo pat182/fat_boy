@@ -273,6 +273,128 @@ fn test_duplicate_header_different_case() {
 
     assert!(result.is_err());
 }
+#[test]
+fn test_negative_content_length() {
+    let raw_request = concat!(
+        "POST / HTTP/1.1\r\n",
+        "Content-Length: -10\r\n",
+        "\r\n"
+    );
+
+    let mut reader = std::io::Cursor::new(raw_request);
+    let result = http::Request::new(&mut reader);
+
+    assert!(result.is_err());
+}
+#[test]
+fn test_header_value_exceeds_max_size() {
+    let x = "a".repeat(8193);
+
+    let raw_request = format!(
+        "GET / HTTP/1.1\r\n\
+         Custom-Header: {}\r\n\
+         \r\n",
+        x
+    );
+
+    let mut reader = std::io::Cursor::new(raw_request);
+
+    let result = http::Request::new(&mut reader);
+
+    assert!(result.is_err());
+}
+#[test]
+fn test_header_value_passed_max_size() {
+    let x = "a".repeat(8192);
+
+    let raw_request = format!(
+        "GET / HTTP/1.1\r\n\
+         Custom-Header: {}\r\n\
+         \r\n",
+        x
+    );
+
+    let mut reader = std::io::Cursor::new(raw_request);
+
+    let result = http::Request::new(&mut reader);
+
+    assert!(result.is_ok());
+}
+#[test]
+fn test_header_size_at_max_limit() {
+    let a = "a".repeat(8187);
+    let b = "b".repeat(8187);
+    let c = "c".repeat(8186);
+    let d = "d".repeat(8186);
+
+    let raw_request = format!(
+        "GET / HTTP/1.1\r\n\
+         A: {}\r\n\
+         B: {}\r\n\
+         C: {}\r\n\
+         D: {}\r\n\
+         \r\n",
+        a, b, c, d
+    );
+
+    let mut reader = std::io::Cursor::new(raw_request);
+    let result = http::Request::new(&mut reader);
+
+    assert!(result.is_ok());
+}
+#[test]
+fn test_header_line_exceeds_remaining_budget() {
+    let padding = "a".repeat(32 * 1024);
+
+    let raw_request = format!(
+        "GET / HTTP/1.1\r\nX: {}\r\n\r\n",
+        padding
+    );
+
+    let mut reader = std::io::Cursor::new(raw_request);
+    let result = http::Request::new(&mut reader);
+
+    assert!(result.is_err());
+}
+#[test]
+fn rejects_too_many_headers() {
+    let mut request = String::from("GET / HTTP/1.1\r\n");
+
+    for i in 0..=102 {
+        request.push_str(&format!("X-Test-{}: value\r\n", i));
+    }
+
+    request.push_str("\r\n");
+
+    let result = http::Request::new(request.as_bytes());
+
+    assert!(result.is_err());
+}
+#[test]
+fn test_header_value_with_null_byte() {
+    assert!(!http::Request::is_valid_header_value("hello\0world"));
+}
+
+#[test]
+fn test_header_value_with_carriage_return() {
+    assert!(!http::Request::is_valid_header_value("hello\rworld"));
+}
+
+#[test]
+fn test_header_value_with_line_feed() {
+    assert!(!http::Request::is_valid_header_value("hello\nworld"));
+}
+
+#[test]
+fn test_header_value_with_bell_character() {
+    assert!(!http::Request::is_valid_header_value("hello\x07world"));
+}
+
+#[test]
+fn test_header_value_with_delete_character() {
+    assert!(!http::Request::is_valid_header_value("hello\x7Fworld"));
+}
+
 // body
 
 #[test]
@@ -320,6 +442,21 @@ fn test_incomplete_request_body() {
 
     let mut reader = std::io::Cursor::new(raw_request);
 
+    let result = http::Request::new(&mut reader);
+
+    assert!(result.is_err());
+}
+#[test]
+fn test_content_length_with_transfer_encoding() {
+    let raw_request = concat!(
+        "POST / HTTP/1.1\r\n",
+        "Content-Length: 10\r\n",
+        "Transfer-Encoding: chunked\r\n",
+        "\r\n",
+        "0123456789"
+    );
+    
+    let mut reader = std::io::Cursor::new(raw_request);
     let result = http::Request::new(&mut reader);
 
     assert!(result.is_err());
